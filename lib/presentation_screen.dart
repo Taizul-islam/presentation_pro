@@ -1922,14 +1922,19 @@ $stackString
   Widget _buildFloatingToolbar() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final iconColor = isDark ? Colors.white : Colors.grey.shade700;
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isSmallScreen = screenWidth < 900;
+
+    final double toolbarHeight = isSmallScreen ? 40.0 : 50.0;
+    final double iconSize = isSmallScreen ? 18.0 : 22.0;
 
     return Center(
       child: Container(
-        height: 50,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        height: toolbarHeight,
+        padding: EdgeInsets.symmetric(horizontal: isSmallScreen ? 8 : 16),
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-          borderRadius: BorderRadius.circular(25),
+          borderRadius: BorderRadius.circular(toolbarHeight / 2),
           border: Border.all(
             color: isDark ? Colors.grey.shade800 : Colors.transparent,
             width: 1,
@@ -1940,30 +1945,42 @@ $stackString
           mainAxisSize: MainAxisSize.min,
           children: [
             _buildToolbarIcon(
-                Icons.edit, DrawingTool.pen, _selectedTool == DrawingTool.pen),
+                Icons.edit, DrawingTool.pen, _selectedTool == DrawingTool.pen, isSmallScreen),
             _buildToolbarIcon(Icons.auto_fix_high, DrawingTool.eraser,
-                _selectedTool == DrawingTool.eraser),
+                _selectedTool == DrawingTool.eraser, isSmallScreen),
             _buildToolbarIcon(Icons.category, DrawingTool.shape,
-                _selectedTool == DrawingTool.shape),
+                _selectedTool == DrawingTool.shape, isSmallScreen),
             _buildToolbarIcon(Icons.title, DrawingTool.text,
-                _selectedTool == DrawingTool.text),
+                _selectedTool == DrawingTool.text, isSmallScreen),
             IconButton(
-              icon: Icon(Icons.format_color_fill, size: 22, color: iconColor),
+              constraints: isSmallScreen ? const BoxConstraints(minWidth: 32, minHeight: 32) : null,
+              padding: isSmallScreen ? const EdgeInsets.all(4) : const EdgeInsets.all(8),
+              icon: Icon(Icons.format_color_fill, size: iconSize, color: iconColor),
               onPressed: _showBackgroundColorPicker,
               tooltip: 'Background Color',
             ),
             _buildToolbarIcon(Icons.near_me, DrawingTool.selector,
-                _selectedTool == DrawingTool.selector),
+                _selectedTool == DrawingTool.selector, isSmallScreen),
             _buildToolbarIcon(Icons.pan_tool_outlined, DrawingTool.hand,
-                _selectedTool == DrawingTool.hand),
+                _selectedTool == DrawingTool.hand, isSmallScreen),
             _buildToolbarIcon(Icons.flare, DrawingTool.laserPointer,
-                _selectedTool == DrawingTool.laserPointer),
+                _selectedTool == DrawingTool.laserPointer, isSmallScreen),
             VerticalDivider(
-              width: 20,
+              width: isSmallScreen ? 12 : 20,
               color: isDark ? Colors.grey.shade700 : Colors.grey.shade300,
             ),
-            IconButton(icon: Icon(Icons.undo, color: iconColor), onPressed: _undo),
-            IconButton(icon: Icon(Icons.redo, color: iconColor), onPressed: _redo),
+            IconButton(
+              constraints: isSmallScreen ? const BoxConstraints(minWidth: 32, minHeight: 32) : null,
+              padding: isSmallScreen ? const EdgeInsets.all(4) : const EdgeInsets.all(8),
+              icon: Icon(Icons.undo, size: iconSize, color: iconColor),
+              onPressed: _undo,
+            ),
+            IconButton(
+              constraints: isSmallScreen ? const BoxConstraints(minWidth: 32, minHeight: 32) : null,
+              padding: isSmallScreen ? const EdgeInsets.all(4) : const EdgeInsets.all(8),
+              icon: Icon(Icons.redo, size: iconSize, color: iconColor),
+              onPressed: _redo,
+            ),
           ],
         ),
       ),
@@ -2082,16 +2099,20 @@ $stackString
         tool == DrawingTool.laserPointer;
   }
 
-  Widget _buildToolbarIcon(IconData icon, DrawingTool? tool, bool isSelected) {
+  Widget _buildToolbarIcon(IconData icon, DrawingTool? tool, bool isSelected, [bool isSmallScreen = false]) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final hasOptions = tool != null && _hasSubToolbarOptions(tool);
+    final double iconSize = isSmallScreen ? 18.0 : 22.0;
 
     return Stack(
       clipBehavior: Clip.none,
       children: [
         IconButton(
+          constraints: isSmallScreen ? const BoxConstraints(minWidth: 32, minHeight: 32) : null,
+          padding: isSmallScreen ? const EdgeInsets.all(4) : const EdgeInsets.all(8),
           icon: Icon(
             icon,
+            size: iconSize,
             color: isSelected
                 ? (isDark ? Colors.indigoAccent : Colors.indigo)
                 : (isDark ? Colors.white : Colors.grey.shade700),
