@@ -191,68 +191,28 @@ class _PresentationScreenState extends State<PresentationScreen>
     });
   }
 
-  void _showHandDusterSnackbar(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.back_hand, color: Colors.amber, size: 18),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                message,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: Colors.black87,
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        margin: const EdgeInsets.only(bottom: 70, left: 16, right: 16),
-      ),
-    );
-  }
-
   void _handleHandTouchDetected(bool isHand, double size) {
     if (!_isAutoHandDusterEnabled) return;
 
-    if (_currentStroke != null) {
-      if (isHand && !_isHandDusterActive) {
-        _previousToolBeforeHandDuster = _selectedTool;
-        setState(() {
-          _isHandDusterActive = true;
-          _selectedDusterType = DusterType.handDuster;
-          _eraserWidth = size.clamp(110.0, 160.0);
-        });
-      }
-      return;
-    }
-
     if (isHand) {
       final double handWidth = size.clamp(110.0, 160.0);
-      if (!_isHandDusterActive) {
-        _previousToolBeforeHandDuster = _selectedTool;
-      }
       setState(() {
         _isHandDusterActive = true;
-        _selectedTool = DrawingTool.eraser;
         _selectedDusterType = DusterType.handDuster;
         _eraserWidth = handWidth;
+
+        if (_currentStroke != null && _currentStroke!.tool != DrawingTool.eraser) {
+          _currentStroke = _currentStroke!.copyWith(
+            tool: DrawingTool.eraser,
+            width: handWidth,
+          );
+        }
       });
-      _showHandDusterSnackbar('🖐️ Hand Duster Active - Eraser Width: ${handWidth.toStringAsFixed(0)}px');
     } else {
-      if (_isHandDusterActive || _previousToolBeforeHandDuster != null) {
-        final restoredTool = _previousToolBeforeHandDuster ?? DrawingTool.pen;
+      if (_isHandDusterActive) {
         setState(() {
           _isHandDusterActive = false;
-          _selectedTool = restoredTool;
-          _previousToolBeforeHandDuster = null;
         });
-        _showHandDusterSnackbar('✏️ Hand Released -> Restored Tool: ${restoredTool.name}');
       }
     }
   }
@@ -1208,12 +1168,6 @@ $stackString
               bottom: 55,
               child: _buildVerticalMenu(),
             ),
-          if (_isDrawingMode)
-            Positioned(
-              left: 0,
-              bottom: 0,
-              child: _buildBottomLeftMenu(),
-            ),
           if (_isDrawingMode && _isSubToolbarExpanded && _selectedTool == DrawingTool.eraser)
             Positioned(
               left: 0,
@@ -1414,43 +1368,14 @@ $stackString
               left: 0,
               right: 0,
               bottom: 0,
-              child: _buildFloatingToolbar(),
-            ),
-          if (_isDrawingMode)
-            Positioned(
-              right: 0,
-              bottom: 0,
-              child: _buildSlideNavigation(),
-            ),
-          if (_isHandDusterActive)
-            Positioned(
-              top: 70,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.orange.shade800,
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 10)],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.back_hand, color: Colors.white, size: 16),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Hand Duster Auto-Detected',
-                        style: GoogleFonts.poppins(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  _buildBottomLeftMenu(),
+                  _buildFloatingToolbar(),
+                  _buildSlideNavigation(),
+                ],
               ),
             ),
           if (_isLoadingDocument) _buildLoadingOverlay(),
@@ -1855,13 +1780,18 @@ $stackString
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final iconColor = isDark ? Colors.white : Colors.grey.shade800;
     final isTeaching = _currentMode == AppMode.teaching;
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isSmallScreen = screenWidth < 900;
+    final double toolbarHeight = isSmallScreen ? 34.0 : 50.0;
+    final double iconSize = isSmallScreen ? 14.0 : 22.0;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      height: toolbarHeight,
+      padding: EdgeInsets.symmetric(horizontal: isSmallScreen ? 2 : 8),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-        borderRadius: const BorderRadius.only(
-            topRight: Radius.circular(25), bottomRight: Radius.circular(25)),
+        borderRadius: BorderRadius.only(
+            topRight: Radius.circular(toolbarHeight / 2), bottomRight: Radius.circular(toolbarHeight / 2)),
         border: Border.all(
           color: isDark ? Colors.grey.shade800 : Colors.transparent,
           width: 1,
@@ -1872,12 +1802,19 @@ $stackString
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-              icon: Icon(Icons.menu, color: iconColor),
+              visualDensity: VisualDensity.compact,
+              constraints: isSmallScreen ? const BoxConstraints() : null,
+              padding: isSmallScreen ? const EdgeInsets.symmetric(horizontal: 1) : const EdgeInsets.all(8),
+              icon: Icon(Icons.menu, size: iconSize, color: iconColor),
               onPressed: () =>
                   setState(() => _isMenuVisible = !_isMenuVisible)),
           IconButton(
+            visualDensity: VisualDensity.compact,
+            constraints: isSmallScreen ? const BoxConstraints() : null,
+            padding: isSmallScreen ? const EdgeInsets.symmetric(horizontal: 1) : const EdgeInsets.all(8),
             icon: Icon(
               Icons.monitor,
+              size: iconSize,
               color: isTeaching
                   ? (isDark ? Colors.indigoAccent : Colors.indigo)
                   : iconColor,
@@ -1892,15 +1829,26 @@ $stackString
             },
           ),
           IconButton(
-            icon: Icon(Icons.build, color: iconColor),
+            visualDensity: VisualDensity.compact,
+            constraints: isSmallScreen ? const BoxConstraints() : null,
+            padding: isSmallScreen ? const EdgeInsets.symmetric(horizontal: 1) : const EdgeInsets.all(8),
+            icon: Icon(Icons.build, size: iconSize, color: iconColor),
             tooltip: 'Settings',
             onPressed: () => SettingsDialog.show(context),
           ),
           IconButton(
-              icon: Icon(Icons.cloud_upload, color: iconColor), onPressed: _pickDocument),
+              visualDensity: VisualDensity.compact,
+              constraints: isSmallScreen ? const BoxConstraints() : null,
+              padding: isSmallScreen ? const EdgeInsets.symmetric(horizontal: 1) : const EdgeInsets.all(8),
+              icon: Icon(Icons.cloud_upload, size: iconSize, color: iconColor),
+              onPressed: _pickDocument),
           IconButton(
+            visualDensity: VisualDensity.compact,
+            constraints: isSmallScreen ? const BoxConstraints() : null,
+            padding: isSmallScreen ? const EdgeInsets.symmetric(horizontal: 1) : const EdgeInsets.all(8),
             icon: Icon(
               Icons.zoom_in,
+              size: iconSize,
               color: _selectedTool == DrawingTool.hand
                   ? (isDark ? Colors.indigoAccent : Colors.indigo)
                   : iconColor,
@@ -1925,64 +1873,65 @@ $stackString
     final screenWidth = MediaQuery.of(context).size.width;
     final isSmallScreen = screenWidth < 900;
 
-    final double toolbarHeight = isSmallScreen ? 40.0 : 50.0;
-    final double iconSize = isSmallScreen ? 18.0 : 22.0;
+    final double toolbarHeight = isSmallScreen ? 34.0 : 50.0;
+    final double iconSize = isSmallScreen ? 14.0 : 22.0;
 
-    return Center(
-      child: Container(
-        height: toolbarHeight,
-        padding: EdgeInsets.symmetric(horizontal: isSmallScreen ? 8 : 16),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-          borderRadius: BorderRadius.circular(toolbarHeight / 2),
-          border: Border.all(
-            color: isDark ? Colors.grey.shade800 : Colors.transparent,
-            width: 1,
+    return Container(
+      height: toolbarHeight,
+      padding: EdgeInsets.symmetric(horizontal: isSmallScreen ? 2 : 16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+        borderRadius: BorderRadius.circular(toolbarHeight / 2),
+        border: Border.all(
+          color: isDark ? Colors.grey.shade800 : Colors.transparent,
+          width: 1,
+        ),
+        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10)],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildToolbarIcon(
+              Icons.edit, DrawingTool.pen, _selectedTool == DrawingTool.pen, isSmallScreen),
+          _buildToolbarIcon(Icons.auto_fix_high, DrawingTool.eraser,
+              _selectedTool == DrawingTool.eraser, isSmallScreen),
+          _buildToolbarIcon(Icons.category, DrawingTool.shape,
+              _selectedTool == DrawingTool.shape, isSmallScreen),
+          _buildToolbarIcon(Icons.title, DrawingTool.text,
+              _selectedTool == DrawingTool.text, isSmallScreen),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            constraints: isSmallScreen ? const BoxConstraints() : null,
+            padding: isSmallScreen ? const EdgeInsets.symmetric(horizontal: 1) : const EdgeInsets.all(8),
+            icon: Icon(Icons.format_color_fill, size: iconSize, color: iconColor),
+            onPressed: _showBackgroundColorPicker,
+            tooltip: 'Background Color',
           ),
-          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10)],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildToolbarIcon(
-                Icons.edit, DrawingTool.pen, _selectedTool == DrawingTool.pen, isSmallScreen),
-            _buildToolbarIcon(Icons.auto_fix_high, DrawingTool.eraser,
-                _selectedTool == DrawingTool.eraser, isSmallScreen),
-            _buildToolbarIcon(Icons.category, DrawingTool.shape,
-                _selectedTool == DrawingTool.shape, isSmallScreen),
-            _buildToolbarIcon(Icons.title, DrawingTool.text,
-                _selectedTool == DrawingTool.text, isSmallScreen),
-            IconButton(
-              constraints: isSmallScreen ? const BoxConstraints(minWidth: 32, minHeight: 32) : null,
-              padding: isSmallScreen ? const EdgeInsets.all(4) : const EdgeInsets.all(8),
-              icon: Icon(Icons.format_color_fill, size: iconSize, color: iconColor),
-              onPressed: _showBackgroundColorPicker,
-              tooltip: 'Background Color',
-            ),
-            _buildToolbarIcon(Icons.near_me, DrawingTool.selector,
-                _selectedTool == DrawingTool.selector, isSmallScreen),
-            _buildToolbarIcon(Icons.pan_tool_outlined, DrawingTool.hand,
-                _selectedTool == DrawingTool.hand, isSmallScreen),
-            _buildToolbarIcon(Icons.flare, DrawingTool.laserPointer,
-                _selectedTool == DrawingTool.laserPointer, isSmallScreen),
-            VerticalDivider(
-              width: isSmallScreen ? 12 : 20,
-              color: isDark ? Colors.grey.shade700 : Colors.grey.shade300,
-            ),
-            IconButton(
-              constraints: isSmallScreen ? const BoxConstraints(minWidth: 32, minHeight: 32) : null,
-              padding: isSmallScreen ? const EdgeInsets.all(4) : const EdgeInsets.all(8),
-              icon: Icon(Icons.undo, size: iconSize, color: iconColor),
-              onPressed: _undo,
-            ),
-            IconButton(
-              constraints: isSmallScreen ? const BoxConstraints(minWidth: 32, minHeight: 32) : null,
-              padding: isSmallScreen ? const EdgeInsets.all(4) : const EdgeInsets.all(8),
-              icon: Icon(Icons.redo, size: iconSize, color: iconColor),
-              onPressed: _redo,
-            ),
-          ],
-        ),
+          _buildToolbarIcon(Icons.near_me, DrawingTool.selector,
+              _selectedTool == DrawingTool.selector, isSmallScreen),
+          _buildToolbarIcon(Icons.pan_tool_outlined, DrawingTool.hand,
+              _selectedTool == DrawingTool.hand, isSmallScreen),
+          _buildToolbarIcon(Icons.flare, DrawingTool.laserPointer,
+              _selectedTool == DrawingTool.laserPointer, isSmallScreen),
+          VerticalDivider(
+            width: isSmallScreen ? 4 : 20,
+            color: isDark ? Colors.grey.shade700 : Colors.grey.shade300,
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            constraints: isSmallScreen ? const BoxConstraints() : null,
+            padding: isSmallScreen ? const EdgeInsets.symmetric(horizontal: 1) : const EdgeInsets.all(8),
+            icon: Icon(Icons.undo, size: iconSize, color: iconColor),
+            onPressed: _undo,
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            constraints: isSmallScreen ? const BoxConstraints() : null,
+            padding: isSmallScreen ? const EdgeInsets.symmetric(horizontal: 1) : const EdgeInsets.all(8),
+            icon: Icon(Icons.redo, size: iconSize, color: iconColor),
+            onPressed: _redo,
+          ),
+        ],
       ),
     );
   }
@@ -2102,14 +2051,15 @@ $stackString
   Widget _buildToolbarIcon(IconData icon, DrawingTool? tool, bool isSelected, [bool isSmallScreen = false]) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final hasOptions = tool != null && _hasSubToolbarOptions(tool);
-    final double iconSize = isSmallScreen ? 18.0 : 22.0;
+    final double iconSize = isSmallScreen ? 14.0 : 22.0;
 
     return Stack(
       clipBehavior: Clip.none,
       children: [
         IconButton(
-          constraints: isSmallScreen ? const BoxConstraints(minWidth: 32, minHeight: 32) : null,
-          padding: isSmallScreen ? const EdgeInsets.all(4) : const EdgeInsets.all(8),
+          visualDensity: VisualDensity.compact,
+          constraints: isSmallScreen ? const BoxConstraints() : null,
+          padding: isSmallScreen ? const EdgeInsets.symmetric(horizontal: 1) : const EdgeInsets.all(8),
           icon: Icon(
             icon,
             size: iconSize,
@@ -2178,13 +2128,19 @@ $stackString
   Widget _buildSlideNavigation() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final iconColor = isDark ? Colors.white : Colors.grey.shade700;
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isSmallScreen = screenWidth < 900;
+    final double toolbarHeight = isSmallScreen ? 34.0 : 50.0;
+    final double iconSize = isSmallScreen ? 14.0 : 22.0;
 
     return Container(
-      height: 50,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      height: toolbarHeight,
+      padding: EdgeInsets.symmetric(horizontal: isSmallScreen ? 2 : 16),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-        borderRadius: BorderRadius.only(topLeft: Radius.circular(25),bottomLeft: Radius.circular(25)),
+        borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(toolbarHeight / 2),
+            bottomLeft: Radius.circular(toolbarHeight / 2)),
         border: Border.all(
           color: isDark ? Colors.grey.shade800 : Colors.transparent,
           width: 1,
@@ -2195,27 +2151,40 @@ $stackString
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            icon: Icon(Icons.arrow_left, color: iconColor),
+            visualDensity: VisualDensity.compact,
+            constraints: isSmallScreen ? const BoxConstraints() : null,
+            padding: isSmallScreen ? const EdgeInsets.symmetric(horizontal: 1) : const EdgeInsets.all(8),
+            icon: Icon(Icons.arrow_left, size: iconSize, color: iconColor),
             onPressed: _previousPage,
           ),
           Text(
             '${_currentPageIndex + 1}',
             style: TextStyle(
+              fontSize: isSmallScreen ? 10 : 14,
               fontWeight: FontWeight.bold,
               color: isDark ? Colors.white : Colors.black,
             ),
           ),
           IconButton(
-            icon: Icon(Icons.arrow_right, color: iconColor),
+            visualDensity: VisualDensity.compact,
+            constraints: isSmallScreen ? const BoxConstraints() : null,
+            padding: isSmallScreen ? const EdgeInsets.symmetric(horizontal: 1) : const EdgeInsets.all(8),
+            icon: Icon(Icons.arrow_right, size: iconSize, color: iconColor),
             onPressed: _nextPage,
           ),
           IconButton(
-            icon: Icon(Icons.add, color: iconColor),
+            visualDensity: VisualDensity.compact,
+            constraints: isSmallScreen ? const BoxConstraints() : null,
+            padding: isSmallScreen ? const EdgeInsets.symmetric(horizontal: 1) : const EdgeInsets.all(8),
+            icon: Icon(Icons.add, size: iconSize, color: iconColor),
             tooltip: 'Add Slide',
             onPressed: _addNewSlide,
           ),
           IconButton(
-            icon: Icon(Icons.remove, color: iconColor),
+            visualDensity: VisualDensity.compact,
+            constraints: isSmallScreen ? const BoxConstraints() : null,
+            padding: isSmallScreen ? const EdgeInsets.symmetric(horizontal: 1) : const EdgeInsets.all(8),
+            icon: Icon(Icons.remove, size: iconSize, color: iconColor),
             tooltip: 'Delete Slide',
             onPressed: _deleteCurrentSlide,
           ),

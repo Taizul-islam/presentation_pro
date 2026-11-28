@@ -209,9 +209,17 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
     }
 
     if (event.kind == PointerDeviceKind.touch) {
+      if (_activePointers.length >= 2) {
+        final double adaptiveWidth = _activePointers.length >= 4
+            ? 180.0
+            : (_activePointers.length == 3 ? 160.0 : 140.0);
+        widget.onHandTouchDetected?.call(true, adaptiveWidth);
+        return true;
+      }
+
       final double radius = math.max(event.radiusMajor, event.radiusMinor);
       if (radius >= 18.0) {
-        final double handSize = (radius * 2.8).clamp(110.0, 160.0);
+        final double handSize = (radius * 2.8).clamp(110.0, 180.0);
         widget.onHandTouchDetected?.call(true, handSize);
         return true;
       }
@@ -317,9 +325,11 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
                   (widget.selectedTool == DrawingTool.shape && !_isDrawing)) {
                 _handleSelectionEnd();
               } else if (_isDrawing) {
-                _isDrawing = false;
-                widget.onStrokeEnd();
-                widget.onHoverUpdate(event.localPosition);
+                if (_activePointers.isEmpty) {
+                  _isDrawing = false;
+                  widget.onStrokeEnd();
+                  widget.onHoverUpdate(event.localPosition);
+                }
               }
             },
             onPointerCancel: (PointerCancelEvent event) {
@@ -332,8 +342,10 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
                 widget.onHandTouchDetected?.call(false, 0.0);
               }
               if (_isDrawing) {
-                _isDrawing = false;
-                widget.onStrokeEnd();
+                if (_activePointers.isEmpty) {
+                  _isDrawing = false;
+                  widget.onStrokeEnd();
+                }
               }
             },
             behavior: widget.selectedTool == DrawingTool.hand
