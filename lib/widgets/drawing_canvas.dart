@@ -204,22 +204,30 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
     }
 
     if (_stylusIsDown) {
+      debugPrint('✍️ [STYLUS ACTIVE] Palm rejected for pointer #${event.pointer}');
       widget.onHandTouchDetected?.call(true, 130.0);
       return true;
     }
 
     if (event.kind == PointerDeviceKind.touch) {
+      final double radius = math.max(event.radiusMajor, event.radiusMinor);
+      final double touchSize = event.size;
+      debugPrint('👉 [TOUCH INPUT] Pointer #${event.pointer} | ActivePointers: ${_activePointers.length} | Radius: $radius | Size: ${touchSize.toStringAsFixed(3)} | Pressure: ${event.pressure.toStringAsFixed(2)}');
+
+      // 1. Multi-touch (2 or more active pointers = 2, 3, 4, 5 fingers or palm)
       if (_activePointers.length >= 2) {
         final double adaptiveWidth = _activePointers.length >= 4
             ? 180.0
             : (_activePointers.length == 3 ? 160.0 : 140.0);
+        debugPrint('🖐️ [HAND TOUCH DETECTED] Multi-pointer count: ${_activePointers.length} | Adaptive Eraser Width: ${adaptiveWidth}px');
         widget.onHandTouchDetected?.call(true, adaptiveWidth);
         return true;
       }
 
-      final double radius = math.max(event.radiusMajor, event.radiusMinor);
-      if (radius >= 18.0) {
-        final double handSize = (radius * 2.8).clamp(110.0, 180.0);
+      // 2. Single-pointer thumb palm / flat hand edge (radius >= 0.6 or touchSize >= 0.06)
+      if (radius >= 0.6 || touchSize >= 0.06) {
+        final double handSize = (math.max(radius, touchSize * 10.0) * 80.0).clamp(120.0, 180.0);
+        debugPrint('🖐️ [THUMB PALM SURFACE DETECTED] Radius: $radius >= 0.6 | Size: ${touchSize.toStringAsFixed(3)} >= 0.06 | Eraser Width: ${handSize}px');
         widget.onHandTouchDetected?.call(true, handSize);
         return true;
       }
@@ -270,6 +278,8 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
               final effectiveTool = (isHand || widget.selectedTool == DrawingTool.eraser)
                   ? DrawingTool.eraser
                   : widget.selectedTool;
+
+              debugPrint('⬇️ [POINTER DOWN] Pointer #${event.pointer} | Total Active: ${_activePointers.length} | isHand: $isHand | EffectiveTool: $effectiveTool');
 
               if (effectiveTool == DrawingTool.laserPointer) {
                 widget.onHoverUpdate(pos);
@@ -338,6 +348,7 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
               _stylusPointers.remove(event.pointer);
               _stylusIsDown = _stylusPointers.isNotEmpty;
               _lastPointerPos = null;
+              debugPrint('❌ [POINTER CANCELLED BY OS] Pointer #${event.pointer} | Remaining: ${_activePointers.length}');
               if (_activePointers.isEmpty) {
                 widget.onHandTouchDetected?.call(false, 0.0);
               }

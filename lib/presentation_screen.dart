@@ -195,7 +195,7 @@ class _PresentationScreenState extends State<PresentationScreen>
     if (!_isAutoHandDusterEnabled) return;
 
     if (isHand) {
-      final double handWidth = size.clamp(110.0, 160.0);
+      final double handWidth = size.clamp(110.0, 180.0);
       setState(() {
         _isHandDusterActive = true;
         _selectedDusterType = DusterType.handDuster;
@@ -206,6 +206,13 @@ class _PresentationScreenState extends State<PresentationScreen>
             tool: DrawingTool.eraser,
             width: handWidth,
           );
+          if (_currentStroke!.points.isNotEmpty) {
+            _pruneErasedStrokesAtSegment(
+              _currentStroke!.points.first,
+              _currentStroke!.points.last,
+              handWidth,
+            );
+          }
         }
       });
     } else {
@@ -240,16 +247,28 @@ class _PresentationScreenState extends State<PresentationScreen>
         : _strokeWidth;
 
     setState(() {
-      _currentStroke = DrawingStroke(
-        points: [position],
-        color: _selectedColor,
-        width: activeEraserWidth,
-        tool: strokeTool,
-        dusterType: _selectedDusterType,
-        strokeAngle: _currentDusterAngle,
-        shapeType: strokeTool == DrawingTool.shape ? _selectedShape : null,
-        fillColor: strokeTool == DrawingTool.shape ? _shapeFillColor : null,
-      );
+      if (strokeTool == DrawingTool.eraser &&
+          _currentStroke != null &&
+          _currentStroke!.tool == DrawingTool.eraser) {
+        _currentStroke!.points.add(position);
+        _currentStroke = _currentStroke!.copyWith(
+            width: math.max(_currentStroke!.width, activeEraserWidth));
+        _pruneErasedStrokesAtSegment(position, position, activeEraserWidth);
+      } else {
+        _currentStroke = DrawingStroke(
+          points: [position],
+          color: _selectedColor,
+          width: activeEraserWidth,
+          tool: strokeTool,
+          dusterType: _selectedDusterType,
+          strokeAngle: _currentDusterAngle,
+          shapeType: strokeTool == DrawingTool.shape ? _selectedShape : null,
+          fillColor: strokeTool == DrawingTool.shape ? _shapeFillColor : null,
+        );
+        if (strokeTool == DrawingTool.eraser) {
+          _pruneErasedStrokesAtSegment(position, position, activeEraserWidth);
+        }
+      }
     });
   }
 
@@ -263,7 +282,13 @@ class _PresentationScreenState extends State<PresentationScreen>
             _currentStroke!.points.add(position);
           }
         } else {
+          final p1 = _currentStroke!.points.isNotEmpty
+              ? _currentStroke!.points.last
+              : position;
           _currentStroke!.points.add(position);
+          if (_currentStroke!.tool == DrawingTool.eraser) {
+            _pruneErasedStrokesAtSegment(p1, position, _currentStroke!.width);
+          }
         }
       });
     }
@@ -291,11 +316,13 @@ class _PresentationScreenState extends State<PresentationScreen>
       setState(() {
         _saveToHistory();
 
-        final updatedStrokes =
-        List<DrawingStroke>.from(_pages[_currentPageIndex].strokes)
-          ..add(_currentStroke!);
-        _pages[_currentPageIndex] =
-            _pages[_currentPageIndex].copyWith(strokes: updatedStrokes);
+        if (!wasEraser) {
+          final updatedStrokes =
+          List<DrawingStroke>.from(_pages[_currentPageIndex].strokes)
+            ..add(_currentStroke!);
+          _pages[_currentPageIndex] =
+              _pages[_currentPageIndex].copyWith(strokes: updatedStrokes);
+        }
         _currentStroke = null;
         _pages = List.from(_pages);
 
@@ -304,7 +331,9 @@ class _PresentationScreenState extends State<PresentationScreen>
         }
 
         if (wasShape) {
-          _activeSelectedIndices = [updatedStrokes.length - 1];
+          _activeSelectedIndices = [
+            _pages[_currentPageIndex].strokes.length - 1
+          ];
           _activeTextIndex = null;
         }
 
@@ -317,6 +346,118 @@ class _PresentationScreenState extends State<PresentationScreen>
         _currentStroke = null;
       });
     }
+  }
+
+  void _pruneErasedStrokesAtSegment(Offset e1, Offset e2, double eraserWidth) {
+    final currentPage = _pages[_currentPageIndex];
+    if (currentPage.strokes.isEmpty) return;
+
+    final double radius = (eraserWidth / 1920.0) * 1.5;
+    final List<DrawingStroke> updatedStrokes = [];
+    bool modified = false;
+
+    for (final stroke in currentPage.strokes) {
+      if (stroke.isLocked || stroke.tool == DrawingTool.eraser) {
+        updatedStrokes.add(stroke);
+        continue;
+      }
+
+      if (_strokeIntersectsEraserSegment(stroke, e1, e2, radius)) {
+        modified = true;
+        if (stroke.tool == DrawingTool.shape || stroke.shapeType != null) {
+          continue; // Erased shape
+        }
+
+        final subStrokes = _splitStrokeByEraserSegment(stroke, e1, e2, radius);
+        updatedStrokes.addAll(subStrokes);
+      } else {
+        updatedStrokes.add(stroke);
+      }
+    }
+
+    if (modified) {
+      _pages[_currentPageIndex] =
+          currentPage.copyWith(strokes: updatedStrokes);
+      _pages = List.from(_pages);
+    }
+  }
+
+  bool _strokeIntersectsEraserSegment(
+      DrawingStroke stroke, Offset e1, Offset e2, double radius) {
+    if (stroke.points.isEmpty) return false;
+
+    final strokeBox = stroke.boundingBox.inflate(radius);
+    if (!strokeBox.contains(e1) && !strokeBox.contains(e2)) {
+      final segBox = Rect.fromPoints(e1, e2).inflate(radius);
+      if (!strokeBox.overlaps(segBox)) return false;
+    }
+
+    if (stroke.points.length == 1) {
+      return _distanceToSegment(stroke.points.first, e1, e2) <= radius;
+    }
+
+    for (int i = 0; i < stroke.points.length - 1; i++) {
+      final s1 = stroke.points[i];
+      final s2 = stroke.points[i + 1];
+      if (e1 == e2) {
+        if (_distanceToSegment(e1, s1, s2) <= radius) return true;
+      } else {
+        if (_minDistanceBetweenSegments(s1, s2, e1, e2) <= radius) return true;
+      }
+    }
+    return false;
+  }
+
+  List<DrawingStroke> _splitStrokeByEraserSegment(
+      DrawingStroke stroke, Offset e1, Offset e2, double radius) {
+    if (stroke.points.isEmpty) return [];
+
+    final List<DrawingStroke> result = [];
+    List<Offset> currentSegment = [];
+
+    for (int i = 0; i < stroke.points.length; i++) {
+      final sp = stroke.points[i];
+      bool isErased = false;
+
+      if (e1 == e2) {
+        if ((sp - e1).distance <= radius) {
+          isErased = true;
+        } else if (i > 0) {
+          final prevSp = stroke.points[i - 1];
+          if (_distanceToSegment(e1, prevSp, sp) <= radius) {
+            isErased = true;
+          }
+        }
+      } else {
+        if (_distanceToSegment(sp, e1, e2) <= radius) {
+          isErased = true;
+        } else if (i > 0) {
+          final prevSp = stroke.points[i - 1];
+          if (_minDistanceBetweenSegments(prevSp, sp, e1, e2) <= radius) {
+            isErased = true;
+          }
+        }
+      }
+
+      if (isErased) {
+        if (currentSegment.length > 1) {
+          result.add(stroke.copyWith(points: List.from(currentSegment)));
+        } else if (currentSegment.length == 1) {
+          result.add(stroke.copyWith(points: List.from(currentSegment)));
+        }
+        currentSegment.clear();
+      } else {
+        currentSegment.add(sp);
+      }
+    }
+
+    if (currentSegment.length > 1) {
+      result.add(stroke.copyWith(points: List.from(currentSegment)));
+    } else if (currentSegment.length == 1) {
+      result.add(stroke.copyWith(points: List.from(currentSegment)));
+    }
+
+    return result;
   }
 
   void _pruneErasedStrokes(DrawingStroke eraserStroke) {
