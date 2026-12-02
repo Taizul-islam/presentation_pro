@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../models/drawing_stroke.dart';
 
 class DrawingCanvas extends StatefulWidget {
@@ -71,12 +72,21 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
   List<int> _selectedIndices = [];
   final Set<int> _previouslyMovedIndices = {};
   final Set<int> _activePointers = {};
+  final Map<int, Offset> _pointerPositions = {};
   bool _stylusIsDown = false;
   final Set<int> _stylusPointers = {};
   Offset? _dragStart;
   Offset? _currentDragOffset;
   bool _isMoving = false;
   Size? _lastCanvasSize;
+
+  // On-Screen Debug HUD Overlay State
+  double _debugRadius = 0.0;
+  double _debugSize = 0.0;
+  double _debugPressure = 0.0;
+  bool _debugIsHand = false;
+  DrawingTool _debugEffectiveTool = DrawingTool.pen;
+  int _debugPointerId = 0;
 
   @override
   void initState() {
@@ -196,7 +206,7 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
     });
   }
 
-  bool _checkHandTouch(PointerEvent event) {
+  bool _checkHandTouch(PointerEvent event, [Size? canvasSize]) {
     final bool isStylus = event.kind == PointerDeviceKind.stylus ||
         event.kind == PointerDeviceKind.invertedStylus;
     if (isStylus) {
@@ -212,22 +222,58 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
     if (event.kind == PointerDeviceKind.touch) {
       final double radius = math.max(event.radiusMajor, event.radiusMinor);
       final double touchSize = event.size;
-      debugPrint('👉 [TOUCH INPUT] Pointer #${event.pointer} | ActivePointers: ${_activePointers.length} | Radius: $radius | Size: ${touchSize.toStringAsFixed(3)} | Pressure: ${event.pressure.toStringAsFixed(2)}');
+
+      bool isHand = false;
+      double handSize = 0.0;
+
+      // Determine display mode: Large Presentation Display (width > 800) vs Mobile Phone
+      final bool isLargePresentationDisplay =
+          (canvasSize != null && canvasSize.width > 800) ||
+          (_lastCanvasSize != null && _lastCanvasSize!.width > 800);
 
       // 1. Multi-touch (2 or more active pointers = 2, 3, 4, 5 fingers or palm)
       if (_activePointers.length >= 2) {
-        final double adaptiveWidth = _activePointers.length >= 4
-            ? 180.0
-            : (_activePointers.length == 3 ? 160.0 : 140.0);
-        debugPrint('🖐️ [HAND TOUCH DETECTED] Multi-pointer count: ${_activePointers.length} | Adaptive Eraser Width: ${adaptiveWidth}px');
-        widget.onHandTouchDetected?.call(true, adaptiveWidth);
-        return true;
+        double spreadDistance = 0.0;
+        if (_pointerPositions.length >= 2) {
+          final positions = _pointerPositions.values.toList();
+          spreadDistance = (positions[0] - positions[1]).distance;
+        }
+
+        final double baseWidth = _activePointers.length >= 3 ? 160.0 : 140.0;
+        handSize = (baseWidth + (spreadDistance * 0.35)).clamp(140.0, 220.0);
+        isHand = true;
+
+        debugPrint('🖐️ [HAND TOUCH DETECTED] Pointers: ${_activePointers.length} | Spread: ${spreadDistance.toStringAsFixed(1)}px | Width: ${handSize.toStringAsFixed(1)}px');
+      } else if (isLargePresentationDisplay) {
+        // 2. IR Presentation Smartboards: Palm contact reports small non-zero radius/size (radius >= 0.08 or touchSize >= 0.005)
+        if (radius >= 0.08 || touchSize >= 0.005) {
+          handSize = (math.max(radius * 10.0, touchSize * 100.0) * 15.0).clamp(130.0, 200.0);
+          isHand = true;
+
+          debugPrint('🖐️ [SMARTBOARD IR PALM DETECTED] Radius: $radius >= 0.08 | Size: ${touchSize.toStringAsFixed(3)} >= 0.005 | Eraser Width: ${handSize.toStringAsFixed(1)}px');
+        }
+      } else {
+        // 3. Mobile Phones / Tablets: Single-pointer thumb / flat palm edge surface contact
+        if (radius >= 0.65 || touchSize >= 0.06) {
+          handSize = (math.max(radius, touchSize * 10.0) * 80.0).clamp(120.0, 180.0);
+          isHand = true;
+
+          debugPrint('🖐️ [PHONE THUMB PALM DETECTED] Radius: $radius >= 0.65 | Size: ${touchSize.toStringAsFixed(3)} >= 0.06 | Eraser Width: ${handSize.toStringAsFixed(1)}px');
+        }
       }
 
-      // 2. Single-pointer thumb palm / flat hand edge (radius >= 0.6 or touchSize >= 0.06)
-      if (radius >= 0.6 || touchSize >= 0.06) {
-        final double handSize = (math.max(radius, touchSize * 10.0) * 80.0).clamp(120.0, 180.0);
-        debugPrint('🖐️ [THUMB PALM SURFACE DETECTED] Radius: $radius >= 0.6 | Size: ${touchSize.toStringAsFixed(3)} >= 0.06 | Eraser Width: ${handSize}px');
+      if (mounted) {
+        setState(() {
+          _debugRadius = radius;
+          _debugSize = touchSize;
+          _debugPressure = event.pressure;
+          _debugPointerId = event.pointer;
+          _debugIsHand = isHand;
+          _debugEffectiveTool = isHand ? DrawingTool.eraser : widget.selectedTool;
+        });
+      }
+
+      if (isHand) {
         widget.onHandTouchDetected?.call(true, handSize);
         return true;
       }
@@ -242,155 +288,223 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
         final canvasSize = Size(constraints.maxWidth, constraints.maxHeight);
         _lastCanvasSize = canvasSize; // Store for normalization later
         
-        return MouseRegion(
-          onHover: (event) {
-            _updateDusterAngle(event.localPosition);
-            _addLaserPoint(event.localPosition);
-            if (!_isDrawing && !_isMoving) {
-              widget.onHoverUpdate(event.localPosition);
-            }
-          },
-          onExit: (_) {
-            _lastPointerPos = null;
-            widget.onHoverUpdate(null);
-          },
-          child: Listener(
-            onPointerDown: (PointerDownEvent event) {
-              if (widget.selectedTool == DrawingTool.hand) return;
-              widget.onInteraction?.call();
-              _activePointers.add(event.pointer);
-
-              final isStylus = event.kind == PointerDeviceKind.stylus ||
-                  event.kind == PointerDeviceKind.invertedStylus;
-              if (isStylus) {
-                _stylusPointers.add(event.pointer);
-                _stylusIsDown = true;
-                if (_stylusPointers.length == 1) {
-                  widget.onHandTouchDetected?.call(false, 0.0);
-                }
-              }
-
-              final isHand = _checkHandTouch(event);
-              final pos = event.localPosition;
-              _lastPointerPos = pos;
-              _addLaserPoint(pos);
-
-              final effectiveTool = (isHand || widget.selectedTool == DrawingTool.eraser)
-                  ? DrawingTool.eraser
-                  : widget.selectedTool;
-
-              debugPrint('⬇️ [POINTER DOWN] Pointer #${event.pointer} | Total Active: ${_activePointers.length} | isHand: $isHand | EffectiveTool: $effectiveTool');
-
-              if (effectiveTool == DrawingTool.laserPointer) {
-                widget.onHoverUpdate(pos);
-                return;
-              } else if (effectiveTool == DrawingTool.selector) {
-                _handleSelectionStart(pos);
-              } else if (effectiveTool == DrawingTool.shape &&
-                  _tryHandleExistingShapeInteraction(pos)) {
-                return;
-              } else if (effectiveTool == DrawingTool.text) {
-                // Pass normalized position to parent
-                widget.onTextCreated?.call(Offset(pos.dx / canvasSize.width, pos.dy / canvasSize.height));
-              } else {
-                _clearSelection();
-                _isDrawing = true;
-                widget.onHoverUpdate(pos);
-                // Pass normalized position and effective tool to parent
-                widget.onStrokeStart(
-                  Offset(pos.dx / canvasSize.width, pos.dy / canvasSize.height),
-                  toolForThisStroke: effectiveTool,
-                );
-              }
-            },
-            onPointerMove: (PointerMoveEvent event) {
-              if (widget.selectedTool == DrawingTool.hand) return;
-              final isStylus = event.kind == PointerDeviceKind.stylus ||
-                  event.kind == PointerDeviceKind.invertedStylus;
-              if (!isStylus) {
-                _checkHandTouch(event);
-              }
-              final pos = event.localPosition;
-              _updateDusterAngle(pos);
-              _addLaserPoint(pos);
-              widget.onHoverUpdate(pos);
-              if (widget.selectedTool == DrawingTool.selector ||
-                  (widget.selectedTool == DrawingTool.shape && !_isDrawing)) {
-                _handleSelectionUpdate(pos);
-              } else if (_isDrawing) {
-                // Pass normalized position to parent
-                widget.onStrokeUpdate(Offset(pos.dx / canvasSize.width, pos.dy / canvasSize.height));
-              }
-            },
-            onPointerUp: (PointerUpEvent event) {
-              if (widget.selectedTool == DrawingTool.hand) return;
-              _activePointers.remove(event.pointer);
-              _stylusPointers.remove(event.pointer);
-              _stylusIsDown = _stylusPointers.isNotEmpty;
-              _lastPointerPos = null;
-              if (_activePointers.isEmpty) {
-                widget.onHandTouchDetected?.call(false, 0.0);
-              }
-              if (widget.selectedTool == DrawingTool.selector ||
-                  (widget.selectedTool == DrawingTool.shape && !_isDrawing)) {
-                _handleSelectionEnd();
-              } else if (_isDrawing) {
-                if (_activePointers.isEmpty) {
-                  _isDrawing = false;
-                  widget.onStrokeEnd();
+        return Stack(
+          children: [
+            MouseRegion(
+              onHover: (event) {
+                _updateDusterAngle(event.localPosition);
+                _addLaserPoint(event.localPosition);
+                if (!_isDrawing && !_isMoving) {
                   widget.onHoverUpdate(event.localPosition);
                 }
-              }
-            },
-            onPointerCancel: (PointerCancelEvent event) {
-              if (widget.selectedTool == DrawingTool.hand) return;
-              _activePointers.remove(event.pointer);
-              _stylusPointers.remove(event.pointer);
-              _stylusIsDown = _stylusPointers.isNotEmpty;
-              _lastPointerPos = null;
-              debugPrint('❌ [POINTER CANCELLED BY OS] Pointer #${event.pointer} | Remaining: ${_activePointers.length}');
-              if (_activePointers.isEmpty) {
-                widget.onHandTouchDetected?.call(false, 0.0);
-              }
-              if (_isDrawing) {
-                if (_activePointers.isEmpty) {
-                  _isDrawing = false;
-                  widget.onStrokeEnd();
-                }
-              }
-            },
-            behavior: widget.selectedTool == DrawingTool.hand
-                ? HitTestBehavior.translucent
-                : HitTestBehavior.opaque,
-            child: CustomPaint(
-              size: Size.infinite,
-              painter: DrawingPainter(
-                strokes: widget.strokes,
-                currentStroke: widget.currentStroke,
-                color: widget.selectedColor,
-                strokeWidth: widget.strokeWidth,
-                eraserWidth: widget.eraserWidth,
-                tool: widget.selectedTool,
-                dusterType: widget.selectedDusterType,
-                dusterAngle: _currentDusterAngle,
-                selectedLaserMode: widget.selectedLaserMode,
-                laserColor: widget.laserColor,
-                spotlightRadius: widget.spotlightRadius,
-                laserPoints: _laserPoints,
-                hoverPosition: widget.hoverPosition,
-                selectionRect: _selectionRect,
-                selectedIndices: _selectedIndices,
-                dragOffset: _currentDragOffset,
-                scaleX: _scaleX,
-                scaleY: _scaleY,
-                scalePivot: _scalePivot,
-                rotationAngle: _rotationAngle,
-                rotationCenter: _rotationCenter,
-                canvasSize: canvasSize,
-                isSelectionLocked: _isSelectionLocked(),
+              },
+              onExit: (_) {
+                _lastPointerPos = null;
+                widget.onHoverUpdate(null);
+              },
+              child: Listener(
+                onPointerDown: (PointerDownEvent event) {
+                  if (widget.selectedTool == DrawingTool.hand) return;
+                  widget.onInteraction?.call();
+                  _activePointers.add(event.pointer);
+                  _pointerPositions[event.pointer] = event.localPosition;
+
+                  final isStylus = event.kind == PointerDeviceKind.stylus ||
+                      event.kind == PointerDeviceKind.invertedStylus;
+                  if (isStylus) {
+                    _stylusPointers.add(event.pointer);
+                    _stylusIsDown = true;
+                    if (_stylusPointers.length == 1) {
+                      widget.onHandTouchDetected?.call(false, 0.0);
+                    }
+                  }
+
+                  final isHand = _checkHandTouch(event, canvasSize);
+                  final pos = event.localPosition;
+                  _lastPointerPos = pos;
+                  _addLaserPoint(pos);
+
+                  final effectiveTool = (isHand || widget.selectedTool == DrawingTool.eraser)
+                      ? DrawingTool.eraser
+                      : widget.selectedTool;
+
+                  debugPrint('⬇️ [POINTER DOWN] Pointer #${event.pointer} | Total Active: ${_activePointers.length} | isHand: $isHand | EffectiveTool: $effectiveTool');
+
+                  if (effectiveTool == DrawingTool.laserPointer) {
+                    widget.onHoverUpdate(pos);
+                    return;
+                  } else if (effectiveTool == DrawingTool.selector) {
+                    _handleSelectionStart(pos);
+                  } else if (effectiveTool == DrawingTool.shape &&
+                      _tryHandleExistingShapeInteraction(pos)) {
+                    return;
+                  } else if (effectiveTool == DrawingTool.text) {
+                    // Pass normalized position to parent
+                    widget.onTextCreated?.call(Offset(pos.dx / canvasSize.width, pos.dy / canvasSize.height));
+                  } else {
+                    _clearSelection();
+                    _isDrawing = true;
+                    widget.onHoverUpdate(pos);
+                    // Pass normalized position and effective tool to parent
+                    widget.onStrokeStart(
+                      Offset(pos.dx / canvasSize.width, pos.dy / canvasSize.height),
+                      toolForThisStroke: effectiveTool,
+                    );
+                  }
+                },
+                onPointerMove: (PointerMoveEvent event) {
+                  if (widget.selectedTool == DrawingTool.hand) return;
+                  _pointerPositions[event.pointer] = event.localPosition;
+                  final isStylus = event.kind == PointerDeviceKind.stylus ||
+                      event.kind == PointerDeviceKind.invertedStylus;
+                  if (!isStylus) {
+                    _checkHandTouch(event, canvasSize);
+                  }
+                  final pos = event.localPosition;
+                  _updateDusterAngle(pos);
+                  _addLaserPoint(pos);
+                  widget.onHoverUpdate(pos);
+                  if (widget.selectedTool == DrawingTool.selector ||
+                      (widget.selectedTool == DrawingTool.shape && !_isDrawing)) {
+                    _handleSelectionUpdate(pos);
+                  } else if (_isDrawing) {
+                    // Pass normalized position to parent
+                    widget.onStrokeUpdate(Offset(pos.dx / canvasSize.width, pos.dy / canvasSize.height));
+                  }
+                },
+                onPointerUp: (PointerUpEvent event) {
+                  if (widget.selectedTool == DrawingTool.hand) return;
+                  _activePointers.remove(event.pointer);
+                  _pointerPositions.remove(event.pointer);
+                  _stylusPointers.remove(event.pointer);
+                  _stylusIsDown = _stylusPointers.isNotEmpty;
+                  _lastPointerPos = null;
+                  if (_activePointers.isEmpty) {
+                    widget.onHandTouchDetected?.call(false, 0.0);
+                  }
+                  if (widget.selectedTool == DrawingTool.selector ||
+                      (widget.selectedTool == DrawingTool.shape && !_isDrawing)) {
+                    _handleSelectionEnd();
+                  } else if (_isDrawing) {
+                    if (_activePointers.isEmpty) {
+                      _isDrawing = false;
+                      widget.onStrokeEnd();
+                      widget.onHoverUpdate(event.localPosition);
+                    }
+                  }
+                },
+                onPointerCancel: (PointerCancelEvent event) {
+                  if (widget.selectedTool == DrawingTool.hand) return;
+                  _activePointers.remove(event.pointer);
+                  _pointerPositions.remove(event.pointer);
+                  _stylusPointers.remove(event.pointer);
+                  _stylusIsDown = _stylusPointers.isNotEmpty;
+                  _lastPointerPos = null;
+                  debugPrint('❌ [POINTER CANCELLED BY OS] Pointer #${event.pointer} | Remaining: ${_activePointers.length}');
+                  if (_activePointers.isEmpty) {
+                    widget.onHandTouchDetected?.call(false, 0.0);
+                  }
+                  if (_isDrawing) {
+                    if (_activePointers.isEmpty) {
+                      _isDrawing = false;
+                      widget.onStrokeEnd();
+                    }
+                  }
+                },
+                behavior: widget.selectedTool == DrawingTool.hand
+                    ? HitTestBehavior.translucent
+                    : HitTestBehavior.opaque,
+                child: CustomPaint(
+                  size: Size.infinite,
+                  painter: DrawingPainter(
+                    strokes: widget.strokes,
+                    currentStroke: widget.currentStroke,
+                    color: widget.selectedColor,
+                    strokeWidth: widget.strokeWidth,
+                    eraserWidth: widget.eraserWidth,
+                    tool: widget.selectedTool,
+                    dusterType: widget.selectedDusterType,
+                    dusterAngle: _currentDusterAngle,
+                    selectedLaserMode: widget.selectedLaserMode,
+                    laserColor: widget.laserColor,
+                    spotlightRadius: widget.spotlightRadius,
+                    laserPoints: _laserPoints,
+                    hoverPosition: widget.hoverPosition,
+                    selectionRect: _selectionRect,
+                    selectedIndices: _selectedIndices,
+                    dragOffset: _currentDragOffset,
+                    scaleX: _scaleX,
+                    scaleY: _scaleY,
+                    scalePivot: _scalePivot,
+                    rotationAngle: _rotationAngle,
+                    rotationCenter: _rotationCenter,
+                    canvasSize: canvasSize,
+                    isSelectionLocked: _isSelectionLocked(),
+                  ),
+                ),
               ),
             ),
-          ),
+            // On-Screen Debug HUD Overlay for Video Capture Analysis
+            Positioned(
+              top: 12,
+              right: 12,
+              child: IgnorePointer(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 100),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: _debugIsHand
+                        ? Colors.red.shade900.withValues(alpha: 0.88)
+                        : Colors.black.withValues(alpha: 0.75),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: _debugIsHand ? Colors.amber : Colors.white24,
+                      width: 1.5,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(color: Colors.black38, blurRadius: 6, offset: Offset(0, 2)),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _debugIsHand ? Icons.back_hand : Icons.edit,
+                            color: _debugIsHand ? Colors.amber : Colors.greenAccent,
+                            size: 15,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            _debugIsHand
+                                ? 'HAND DUSTER (${_debugEffectiveTool.name})'
+                                : 'PEN TOOL (${_debugEffectiveTool.name})',
+                            style: GoogleFonts.firaCode(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Pointers: ${_activePointers.length} | Id: #$_debugPointerId',
+                        style: GoogleFonts.firaCode(color: Colors.white70, fontSize: 11),
+                      ),
+                      Text(
+                        'Radius: ${_debugRadius.toStringAsFixed(3)} | Size: ${_debugSize.toStringAsFixed(3)} | Press: ${_debugPressure.toStringAsFixed(2)}',
+                        style: GoogleFonts.firaCode(color: Colors.white70, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );

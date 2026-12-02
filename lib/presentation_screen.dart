@@ -107,6 +107,7 @@ class _PresentationScreenState extends State<PresentationScreen>
   @override
   void initState() {
     super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _pageController = PageController(initialPage: _currentPageIndex);
     _transformationController = TransformationController();
     _transformationController.addListener(_onZoomChanged);

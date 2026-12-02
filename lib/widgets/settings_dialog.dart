@@ -111,6 +111,46 @@ class SettingsDialog extends StatelessWidget {
               activeColor: Colors.teal.shade700,
             ),
 
+            const SizedBox(height: 16),
+
+            // Section 2: Smartboard & Touch Guidance
+            Text(
+              'Smartboard & Presentation Display Tip',
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+              ),
+            ),
+            const SizedBox(height: 8),
+
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF2A2A3C) : Colors.indigo.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isDark ? Colors.indigo.shade800 : Colors.indigo.shade200,
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.touch_app_outlined, color: Colors.indigo, size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Tip: Spreading 2 fingers apart on smartboards dynamically expands eraser width up to 220px, giving wide duster coverage safely without triggering OS 3/4-finger minimize shortcuts!',
+                      style: GoogleFonts.poppins(
+                        fontSize: 11,
+                        color: isDark ? Colors.indigo.shade100 : Colors.indigo.shade900,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
             const SizedBox(height: 20),
 
             // Footer Button
