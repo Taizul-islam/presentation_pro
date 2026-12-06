@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../models/drawing_stroke.dart';
 
 class DrawingCanvas extends StatefulWidget {
@@ -79,14 +78,6 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
   Offset? _currentDragOffset;
   bool _isMoving = false;
   Size? _lastCanvasSize;
-
-  // On-Screen Debug HUD Overlay State
-  double _debugRadius = 0.0;
-  double _debugSize = 0.0;
-  double _debugPressure = 0.0;
-  bool _debugIsHand = false;
-  DrawingTool _debugEffectiveTool = DrawingTool.pen;
-  int _debugPointerId = 0;
 
   @override
   void initState() {
@@ -244,33 +235,18 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
         isHand = true;
 
         debugPrint('🖐️ [HAND TOUCH DETECTED] Pointers: ${_activePointers.length} | Spread: ${spreadDistance.toStringAsFixed(1)}px | Width: ${handSize.toStringAsFixed(1)}px');
-      } else if (isLargePresentationDisplay) {
-        // 2. IR Presentation Smartboards: Palm contact reports small non-zero radius/size (radius >= 0.08 or touchSize >= 0.005)
-        if (radius >= 0.08 || touchSize >= 0.005) {
-          handSize = (math.max(radius * 10.0, touchSize * 100.0) * 15.0).clamp(130.0, 200.0);
-          isHand = true;
+      } else if (isLargePresentationDisplay && (radius >= 0.08 || touchSize >= 0.005)) {
+        // 2. Large IR Presentation Smartboards with non-zero surface contact
+        handSize = (math.max(radius * 10.0, touchSize * 100.0) * 15.0).clamp(130.0, 200.0);
+        isHand = true;
 
-          debugPrint('🖐️ [SMARTBOARD IR PALM DETECTED] Radius: $radius >= 0.08 | Size: ${touchSize.toStringAsFixed(3)} >= 0.005 | Eraser Width: ${handSize.toStringAsFixed(1)}px');
-        }
-      } else {
+        debugPrint('🖐️ [SMARTBOARD IR PALM DETECTED] Radius: $radius >= 0.08 | Size: ${touchSize.toStringAsFixed(3)} >= 0.005 | Eraser Width: ${handSize.toStringAsFixed(1)}px');
+      } else if (!isLargePresentationDisplay && (radius >= 0.65 || touchSize >= 0.06)) {
         // 3. Mobile Phones / Tablets: Single-pointer thumb / flat palm edge surface contact
-        if (radius >= 0.65 || touchSize >= 0.06) {
-          handSize = (math.max(radius, touchSize * 10.0) * 80.0).clamp(120.0, 180.0);
-          isHand = true;
+        handSize = (math.max(radius, touchSize * 10.0) * 80.0).clamp(120.0, 180.0);
+        isHand = true;
 
-          debugPrint('🖐️ [PHONE THUMB PALM DETECTED] Radius: $radius >= 0.65 | Size: ${touchSize.toStringAsFixed(3)} >= 0.06 | Eraser Width: ${handSize.toStringAsFixed(1)}px');
-        }
-      }
-
-      if (mounted) {
-        setState(() {
-          _debugRadius = radius;
-          _debugSize = touchSize;
-          _debugPressure = event.pressure;
-          _debugPointerId = event.pointer;
-          _debugIsHand = isHand;
-          _debugEffectiveTool = isHand ? DrawingTool.eraser : widget.selectedTool;
-        });
+        debugPrint('🖐️ [PHONE THUMB PALM DETECTED] Radius: $radius >= 0.65 | Size: ${touchSize.toStringAsFixed(3)} >= 0.06 | Eraser Width: ${handSize.toStringAsFixed(1)}px');
       }
 
       if (isHand) {
@@ -440,66 +416,6 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
                     rotationCenter: _rotationCenter,
                     canvasSize: canvasSize,
                     isSelectionLocked: _isSelectionLocked(),
-                  ),
-                ),
-              ),
-            ),
-            // On-Screen Debug HUD Overlay for Video Capture Analysis
-            Positioned(
-              top: 12,
-              right: 12,
-              child: IgnorePointer(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 100),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: _debugIsHand
-                        ? Colors.red.shade900.withValues(alpha: 0.88)
-                        : Colors.black.withValues(alpha: 0.75),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: _debugIsHand ? Colors.amber : Colors.white24,
-                      width: 1.5,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(color: Colors.black38, blurRadius: 6, offset: Offset(0, 2)),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            _debugIsHand ? Icons.back_hand : Icons.edit,
-                            color: _debugIsHand ? Colors.amber : Colors.greenAccent,
-                            size: 15,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            _debugIsHand
-                                ? 'HAND DUSTER (${_debugEffectiveTool.name})'
-                                : 'PEN TOOL (${_debugEffectiveTool.name})',
-                            style: GoogleFonts.firaCode(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Pointers: ${_activePointers.length} | Id: #$_debugPointerId',
-                        style: GoogleFonts.firaCode(color: Colors.white70, fontSize: 11),
-                      ),
-                      Text(
-                        'Radius: ${_debugRadius.toStringAsFixed(3)} | Size: ${_debugSize.toStringAsFixed(3)} | Press: ${_debugPressure.toStringAsFixed(2)}',
-                        style: GoogleFonts.firaCode(color: Colors.white70, fontSize: 11),
-                      ),
-                    ],
                   ),
                 ),
               ),
