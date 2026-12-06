@@ -848,7 +848,13 @@ class DrawingPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.saveLayer(Rect.fromLTWH(0, 0, size.width, size.height), Paint());
+    // Check if any stroke requires pixel clearing via BlendMode.clear (only for eraser strokes)
+    final bool hasClearEraser = strokes.any((s) => s.tool == DrawingTool.eraser) ||
+        (currentStroke != null && currentStroke!.tool == DrawingTool.eraser);
+
+    if (hasClearEraser) {
+      canvas.saveLayer(Rect.fromLTWH(0, 0, size.width, size.height), Paint());
+    }
 
     for (int i = 0; i < strokes.length; i++) {
       var stroke = strokes[i];
@@ -874,7 +880,9 @@ class DrawingPainter extends CustomPainter {
       _drawStroke(canvas, _scaleStrokeToPixels(currentStroke!, canvasSize));
     }
 
-    canvas.restore();
+    if (hasClearEraser) {
+      canvas.restore();
+    }
 
     // Draw Selection UI
     if (selectionRect != null) {
