@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../services/theme_notifier.dart';
+import 'pointer_diagnostic_dialog.dart';
 
 class SettingsDialog extends StatelessWidget {
   const SettingsDialog({Key? key}) : super(key: key);
@@ -113,7 +114,45 @@ class SettingsDialog extends StatelessWidget {
 
             const SizedBox(height: 16),
 
-            // Section 2: Smartboard & Touch Guidance
+            // Section 2: Smartboard Touch Diagnostics
+            Text(
+              'Hardware Pointer Diagnostics',
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+              ),
+            ),
+            const SizedBox(height: 8),
+
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.pop(context);
+                  PointerDiagnosticDialog.show(context);
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: isDark ? const Color(0xFF2A2A3C) : Colors.amber.shade50,
+                  foregroundColor: isDark ? Colors.amber.shade300 : Colors.amber.shade900,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                  side: BorderSide(
+                    color: isDark ? Colors.amber.shade800 : Colors.amber.shade300,
+                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: const Icon(Icons.troubleshoot, size: 20),
+                label: Text(
+                  'Run Smartboard Touch Diagnostics',
+                  style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            // Section 3: Smartboard & Touch Guidance
             Text(
               'Smartboard & Presentation Display Tip',
               style: GoogleFonts.poppins(

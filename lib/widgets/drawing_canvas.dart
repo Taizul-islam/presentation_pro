@@ -3,6 +3,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../models/drawing_stroke.dart';
 
+enum PalmEraseMode { auto, stylusPriority, disabled }
+
 class DrawingCanvas extends StatefulWidget {
   final List<DrawingStroke> strokes;
   final DrawingStroke? currentStroke;
@@ -16,6 +18,7 @@ class DrawingCanvas extends StatefulWidget {
   final Color laserColor;
   final double spotlightRadius;
   final Offset? hoverPosition;
+  final PalmEraseMode palmEraseMode;
   final Function(Offset, {DrawingTool? toolForThisStroke}) onStrokeStart;
   final Function(Offset) onStrokeUpdate;
   final Function() onStrokeEnd;
@@ -42,6 +45,7 @@ class DrawingCanvas extends StatefulWidget {
     this.laserColor = Colors.redAccent,
     this.spotlightRadius = 100.0,
     required this.hoverPosition,
+    this.palmEraseMode = PalmEraseMode.auto,
     required this.onStrokeStart,
     required this.onStrokeUpdate,
     required this.onStrokeEnd,
@@ -198,19 +202,33 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
   }
 
   bool _checkHandTouch(PointerEvent event, [Size? canvasSize]) {
-    final bool isStylus = event.kind == PointerDeviceKind.stylus ||
-        event.kind == PointerDeviceKind.invertedStylus;
-    if (isStylus) {
+    // 1. Direct invertedStylus tail eraser mapping
+    if (event.kind == PointerDeviceKind.invertedStylus) {
+      widget.onHandTouchDetected?.call(true, widget.eraserWidth > 0 ? widget.eraserWidth : 130.0);
+      return true;
+    }
+
+    // 2. Stylus pointer handling
+    if (event.kind == PointerDeviceKind.stylus) {
+      if (_stylusIsDown) {
+        widget.onHandTouchDetected?.call(true, 130.0);
+        return true;
+      }
       return false;
     }
 
-    if (_stylusIsDown) {
-      debugPrint('✍️ [STYLUS ACTIVE] Palm rejected for pointer #${event.pointer}');
+    // 3. Stylus-Priority baseline: Convert simultaneous skin/mouse touches to Eraser
+    if (_stylusIsDown && (event.kind == PointerDeviceKind.touch || event.kind == PointerDeviceKind.mouse)) {
+      debugPrint('✍️ [STYLUS ACTIVE] Simultaneous skin/mouse touch converted to Eraser for pointer #${event.pointer}');
       widget.onHandTouchDetected?.call(true, 130.0);
       return true;
     }
 
-    if (event.kind == PointerDeviceKind.touch) {
+    if (widget.palmEraseMode == PalmEraseMode.disabled) {
+      return false;
+    }
+
+    if (event.kind == PointerDeviceKind.touch || event.kind == PointerDeviceKind.mouse) {
       final double radius = math.max(event.radiusMajor, event.radiusMinor);
       final double touchSize = event.size;
 
@@ -222,7 +240,7 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
           (canvasSize != null && canvasSize.width > 800) ||
           (_lastCanvasSize != null && _lastCanvasSize!.width > 800);
 
-      // 1. Multi-touch (2 or more active pointers = 2, 3, 4, 5 fingers or palm)
+      // Multi-touch (2 or more active pointers = 2, 3, 4, 5 fingers or palm)
       if (_activePointers.length >= 2) {
         double spreadDistance = 0.0;
         if (_pointerPositions.length >= 2) {
@@ -235,18 +253,18 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
         isHand = true;
 
         debugPrint('🖐️ [HAND TOUCH DETECTED] Pointers: ${_activePointers.length} | Spread: ${spreadDistance.toStringAsFixed(1)}px | Width: ${handSize.toStringAsFixed(1)}px');
-      } else if (isLargePresentationDisplay && (radius >= 0.08 || touchSize >= 0.005)) {
-        // 2. Large IR Presentation Smartboards with non-zero surface contact
-        handSize = (math.max(radius * 10.0, touchSize * 100.0) * 15.0).clamp(130.0, 200.0);
-        isHand = true;
+      } else if (widget.palmEraseMode == PalmEraseMode.auto) {
+        if (isLargePresentationDisplay && (radius >= 0.08 || touchSize >= 0.005)) {
+          handSize = (math.max(radius * 10.0, touchSize * 100.0) * 15.0).clamp(130.0, 200.0);
+          isHand = true;
 
-        debugPrint('🖐️ [SMARTBOARD IR PALM DETECTED] Radius: $radius >= 0.08 | Size: ${touchSize.toStringAsFixed(3)} >= 0.005 | Eraser Width: ${handSize.toStringAsFixed(1)}px');
-      } else if (!isLargePresentationDisplay && (radius >= 0.65 || touchSize >= 0.06)) {
-        // 3. Mobile Phones / Tablets: Single-pointer thumb / flat palm edge surface contact
-        handSize = (math.max(radius, touchSize * 10.0) * 80.0).clamp(120.0, 180.0);
-        isHand = true;
+          debugPrint('🖐️ [SMARTBOARD IR PALM DETECTED] Radius: $radius >= 0.08 | Size: ${touchSize.toStringAsFixed(3)} >= 0.005 | Eraser Width: ${handSize.toStringAsFixed(1)}px');
+        } else if (!isLargePresentationDisplay && (radius >= 0.65 || touchSize >= 0.06)) {
+          handSize = (math.max(radius, touchSize * 10.0) * 80.0).clamp(120.0, 180.0);
+          isHand = true;
 
-        debugPrint('🖐️ [PHONE THUMB PALM DETECTED] Radius: $radius >= 0.65 | Size: ${touchSize.toStringAsFixed(3)} >= 0.06 | Eraser Width: ${handSize.toStringAsFixed(1)}px');
+          debugPrint('🖐️ [PHONE THUMB PALM DETECTED] Radius: $radius >= 0.65 | Size: ${touchSize.toStringAsFixed(3)} >= 0.06 | Eraser Width: ${handSize.toStringAsFixed(1)}px');
+        }
       }
 
       if (isHand) {
