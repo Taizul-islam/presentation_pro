@@ -902,6 +902,12 @@ class _PresentationScreenState extends State<PresentationScreen>
   }
 
   Future<void> _loadPptx(String path) async {
+    if (Platform.isAndroid) {
+      throw Exception(
+        'Direct PPTX conversion requires Windows LibreOffice. On Android smartboards & tablets, please pick PDF or Image slides for instant high-definition presentation.',
+      );
+    }
+
     setState(() {
       _loadingMessage = 'Converting PPTX...';
       _sourceFileName =
