@@ -201,7 +201,7 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
     });
   }
 
-  bool _checkHandTouch(PointerEvent event, [Size? canvasSize]) {
+  bool _checkHandTouch(PointerEvent event, [Size? canvasSize, bool isMoveEvent = false]) {
     // 1. Direct invertedStylus tail eraser mapping
     if (event.kind == PointerDeviceKind.invertedStylus) {
       widget.onHandTouchDetected?.call(true, widget.eraserWidth > 0 ? widget.eraserWidth : 130.0);
@@ -228,7 +228,9 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
       return false;
     }
 
-    if (event.kind == PointerDeviceKind.touch || event.kind == PointerDeviceKind.mouse) {
+    // Require movement (isMoveEvent == true) for all skin/mouse touch auto-erasing
+    // so resting or tapping stationary fingers on screen NEVER triggers accidental erasing
+    if (isMoveEvent && (event.kind == PointerDeviceKind.touch || event.kind == PointerDeviceKind.mouse)) {
       final double radius = math.max(event.radiusMajor, event.radiusMinor);
       final double touchSize = event.size;
 
@@ -253,8 +255,8 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
         isHand = true;
 
         debugPrint('🖐️ [HAND TOUCH DETECTED] Pointers: ${_activePointers.length} | Spread: ${spreadDistance.toStringAsFixed(1)}px | Width: ${handSize.toStringAsFixed(1)}px');
-      } else if (widget.palmEraseMode == PalmEraseMode.auto) {
-        if (isLargePresentationDisplay && (radius >= 0.08 || touchSize >= 0.005)) {
+      } else if (widget.palmEraseMode == PalmEraseMode.auto && event.kind != PointerDeviceKind.mouse) {
+        if (isLargePresentationDisplay && (touchSize >= 0.005 || (radius >= 0.08 && radius <= 5.0))) {
           handSize = (math.max(radius * 10.0, touchSize * 100.0) * 15.0).clamp(130.0, 200.0);
           isHand = true;
 
@@ -313,7 +315,7 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
                     }
                   }
 
-                  final isHand = _checkHandTouch(event, canvasSize);
+                  final isHand = _checkHandTouch(event, canvasSize, false);
                   final pos = event.localPosition;
                   _lastPointerPos = pos;
                   _addLaserPoint(pos);
@@ -352,7 +354,7 @@ class _DrawingCanvasState extends State<DrawingCanvas> with WidgetsBindingObserv
                   final isStylus = event.kind == PointerDeviceKind.stylus ||
                       event.kind == PointerDeviceKind.invertedStylus;
                   if (!isStylus) {
-                    _checkHandTouch(event, canvasSize);
+                    _checkHandTouch(event, canvasSize, true);
                   }
                   final pos = event.localPosition;
                   _updateDusterAngle(pos);

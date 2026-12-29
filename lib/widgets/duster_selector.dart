@@ -117,9 +117,9 @@ class RealDusterToolbar extends StatelessWidget {
                     overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
                   ),
                   child: Slider(
-                    value: dusterSize,
+                    value: dusterSize.clamp(15.0, 220.0),
                     min: 15.0,
-                    max: 150.0,
+                    max: 220.0,
                     activeColor: Colors.orange.shade700,
                     inactiveColor: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
                     onChanged: onDusterSizeChanged,

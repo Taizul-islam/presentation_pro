@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -76,25 +77,33 @@ class _SmartColorPickerDialogState extends State<SmartColorPickerDialog> {
     final labelColor = isDark ? Colors.grey.shade400 : Colors.grey.shade600;
     final borderColor = isDark ? Colors.grey.shade800 : Colors.grey.shade300;
 
+    final mediaQuery = MediaQuery.of(context);
+    final screenWidth = mediaQuery.size.width;
+    final screenHeight = mediaQuery.size.height;
+    final isPhone = screenWidth < 600 || screenHeight < 500;
+    final dialogWidth = math.min(screenWidth * 0.92, 360.0);
+
     return Dialog(
       backgroundColor: dialogBg,
       elevation: 16,
       shadowColor: Colors.black26,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      insetPadding: EdgeInsets.symmetric(horizontal: 16, vertical: isPhone ? 12 : 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(isPhone ? 16 : 20)),
       child: Container(
-        width: 360,
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        width: dialogWidth,
+        padding: EdgeInsets.all(isPhone ? 12 : 16),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             // Header: Swatch + Title + Hex Badge + Close
             Row(
               children: [
                 // Live Color Swatch Indicator
                 Container(
-                  width: 24,
-                  height: 24,
+                  width: isPhone ? 22 : 24,
+                  height: isPhone ? 22 : 24,
                   decoration: BoxDecoration(
                     color: _selectedColor,
                     shape: BoxShape.circle,
@@ -110,7 +119,7 @@ class _SmartColorPickerDialogState extends State<SmartColorPickerDialog> {
                   child: Text(
                     widget.title,
                     style: GoogleFonts.poppins(
-                      fontSize: 14,
+                      fontSize: isPhone ? 13 : 14,
                       fontWeight: FontWeight.w600,
                       color: textColor,
                     ),
@@ -129,9 +138,9 @@ class _SmartColorPickerDialogState extends State<SmartColorPickerDialog> {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            SizedBox(height: isPhone ? 8 : 12),
             Divider(height: 1, color: isDark ? Colors.grey.shade800 : Colors.grey.shade200),
-            const SizedBox(height: 12),
+            SizedBox(height: isPhone ? 8 : 12),
 
             // Preset Swatches
             Text(
@@ -144,16 +153,16 @@ class _SmartColorPickerDialogState extends State<SmartColorPickerDialog> {
             ),
             const SizedBox(height: 6),
             Wrap(
-              spacing: 6,
-              runSpacing: 6,
+              spacing: isPhone ? 5 : 6,
+              runSpacing: isPhone ? 5 : 6,
               children: _presetColors.map((color) {
                 final isSelected = _selectedColor.toARGB32() == color.toARGB32();
                 return GestureDetector(
                   onTap: () => setState(() => _selectedColor = color),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 150),
-                    width: 24,
-                    height: 24,
+                    width: isPhone ? 22 : 24,
+                    height: isPhone ? 22 : 24,
                     decoration: BoxDecoration(
                       color: color,
                       shape: BoxShape.circle,
@@ -176,7 +185,7 @@ class _SmartColorPickerDialogState extends State<SmartColorPickerDialog> {
                         ? Center(
                             child: Icon(
                               Icons.check,
-                              size: 12,
+                              size: 11,
                               color: color.computeLuminance() > 0.5
                                   ? Colors.black87
                                   : Colors.white,
@@ -187,7 +196,7 @@ class _SmartColorPickerDialogState extends State<SmartColorPickerDialog> {
                 );
               }).toList(),
             ),
-            const SizedBox(height: 12),
+            SizedBox(height: isPhone ? 8 : 12),
 
             // 2D Saturation & Brightness Canvas
             Text(
@@ -199,8 +208,8 @@ class _SmartColorPickerDialogState extends State<SmartColorPickerDialog> {
               ),
             ),
             const SizedBox(height: 6),
-            _buildSatValBox(borderColor),
-            const SizedBox(height: 12),
+            _buildSatValBox(borderColor, isPhone),
+            SizedBox(height: isPhone ? 8 : 12),
 
             // Rainbow Hue Slider
             Text(
@@ -213,7 +222,7 @@ class _SmartColorPickerDialogState extends State<SmartColorPickerDialog> {
             ),
             const SizedBox(height: 6),
             _buildHueSlider(borderColor),
-            const SizedBox(height: 16),
+            SizedBox(height: isPhone ? 10 : 16),
 
             // Actions
             Row(
@@ -254,7 +263,8 @@ class _SmartColorPickerDialogState extends State<SmartColorPickerDialog> {
           ],
         ),
       ),
-    );
+    ),
+  );
   }
 
   Widget _buildHexBadge(BuildContext context, bool isDark) {
@@ -296,9 +306,9 @@ class _SmartColorPickerDialogState extends State<SmartColorPickerDialog> {
     );
   }
 
-  Widget _buildSatValBox(Color borderColor) {
+  Widget _buildSatValBox(Color borderColor, bool isPhone) {
     final hsv = HSVColor.fromColor(_selectedColor);
-    const height = 120.0;
+    final height = isPhone ? 95.0 : 120.0;
 
     return LayoutBuilder(
       builder: (context, constraints) {

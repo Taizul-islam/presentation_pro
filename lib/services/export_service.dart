@@ -79,9 +79,6 @@ class ExportService {
         Function(int current, int total)? onProgress,
       }) async {
     try {
-      final outputPath = await _getSavePath('$fileName.pdf');
-      if (outputPath == null) return null;
-
       final pdf = pw.Document();
       final Map<String, pdfrx.PdfDocument> docCache = {};
 
@@ -124,11 +121,12 @@ class ExportService {
       }
 
       final bytes = await pdf.save();
-      final file = File(outputPath);
-      await file.writeAsBytes(bytes);
+      final outputPath = await _getSavePath('$fileName.pdf', bytes: bytes);
+      if (outputPath == null) return null;
 
+      final file = File(outputPath);
       if (!await file.exists() || await file.length() == 0) {
-        throw Exception('File save failed. The path may be invalid or too long.');
+        await file.writeAsBytes(bytes);
       }
 
       return outputPath;
@@ -138,13 +136,14 @@ class ExportService {
     }
   }
 
-  static Future<String?> _getSavePath(String fileName) async {
+  static Future<String?> _getSavePath(String fileName, {Uint8List? bytes}) async {
     try {
       final safeFileName = fileName.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
 
       final result = await FilePicker.platform.saveFile(
         dialogTitle: 'Save Presentation As',
         fileName: safeFileName,
+        bytes: bytes,
         type: FileType.custom,
         allowedExtensions: [safeFileName.split('.').last],
       );
@@ -152,8 +151,9 @@ class ExportService {
       if (result != null) {
         try {
           final testFile = File(result);
-          await testFile.writeAsBytes([0]);
-          await testFile.delete();
+          if (bytes != null && (!await testFile.exists() || await testFile.length() == 0)) {
+            await testFile.writeAsBytes(bytes);
+          }
           return result;
         } catch (writeError) {
           debugPrint('DEBUG: Path is not writable: $writeError');
@@ -164,9 +164,22 @@ class ExportService {
     }
 
     try {
+      if (Platform.isAndroid) {
+        final downloadDir = Directory('/storage/emulated/0/Download');
+        if (downloadDir.existsSync()) {
+          final targetPath = '${downloadDir.path}${Platform.pathSeparator}$fileName';
+          if (bytes != null) {
+            await File(targetPath).writeAsBytes(bytes);
+          }
+          return targetPath;
+        }
+      }
       final tempDir = Directory.systemTemp;
       final shortPath =
-          '${tempDir.path}${Platform.pathSeparator}Export_${DateTime.now().millisecondsSinceEpoch}.${fileName.split('.').last}';
+          '${tempDir.path}${Platform.pathSeparator}Export_${DateTime.now().millisecondsSinceEpoch}_$fileName';
+      if (bytes != null) {
+        await File(shortPath).writeAsBytes(bytes);
+      }
       return shortPath;
     } catch (_) {
       return null;
